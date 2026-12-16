@@ -1,0 +1,34 @@
+{
+  "name": "backend",
+  "version": "1.0.0",
+  "description": "SecureLite security testing platform: API and scan worker",
+  "main": "app.js",
+  "scripts": {
+    "start": "node app.js",
+    "start:api": "node app.js",
+    "start:worker": "node worker.js",
+    "dev": "nodemon app.js",
+    "dev:worker": "nodemon worker.js",
+    "test": "node --test \"test/*.test.js\"",
+    "test:integration": "node --test --test-force-exit \"test/integration/*.test.js\"",
+    "audit:deps": "npm audit --audit-level=high"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "bullmq": "^5.76.1",
+    "dotenv": "^17.4.2",
+    "express": "^5.2.1",
+    "mongoose": "^9.5.0",
+    "pdfkit": "^0.15.0",
+    "zod": "^4.6.7"
+  },
+  "engines": {
+    "node": ">=20.10"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.14"
+  }
+}

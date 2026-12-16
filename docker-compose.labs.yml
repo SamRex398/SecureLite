@@ -1,0 +1,18 @@
+# Deliberately vulnerable lab targets for regression and benchmark runs (roadmap section 0).
+# Never expose these beyond localhost. Start with:
+#   docker compose -f docker-compose.labs.yml up -d
+# then create an engagement whose scope includes 127.0.0.1/32 (or the lab network CIDR).
+services:
+  juice-shop:
+    image: bkimminich/juice-shop:v17.1.1
+    ports: ["127.0.0.1:3001:3000"]
+
+  dvwa:
+    image: vulnerables/web-dvwa:latest
+    ports: ["127.0.0.1:3002:80"]
+
+  vampi:
+    image: erev0s/vampi:latest
+    environment:
+      vulnerable: "1"
+    ports: ["127.0.0.1:3003:5000"]

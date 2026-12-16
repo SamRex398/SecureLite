@@ -1,0 +1,48 @@
+# Local stack: MongoDB, Redis, API and one scan worker.
+# Secrets come from .env (never committed). Data stores are not published to the host.
+services:
+  mongo:
+    image: mongo:7.0
+    volumes: [mongo-data:/data/db]
+    networks: [data]
+
+  redis:
+    image: redis:7.2-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes: [redis-data:/data]
+    networks: [data]
+
+  api:
+    build: .
+    command: ["node", "app.js"]
+    env_file: .env
+    environment:
+      # Binding beyond loopback requires API_IP_ALLOWLIST in .env (the API refuses to start without it).
+      # Requests published on 127.0.0.1:5000 arrive from the Docker bridge, e.g. 172.16.0.0/12.
+      HOST: 0.0.0.0
+      MONGO_URL: mongodb://mongo:27017/securelite
+      REDIS_HOST: redis
+    ports: ["127.0.0.1:5000:5000"]
+    depends_on: [mongo, redis]
+    networks: [data]
+
+  worker:
+    build: .
+    command: ["node", "worker.js"]
+    env_file: .env
+    environment:
+      MONGO_URL: mongodb://mongo:27017/securelite
+      REDIS_HOST: redis
+    depends_on: [mongo, redis]
+    # The worker needs the data network and egress to targets; the scope guard additionally
+    # hard-blocks the mongo/redis hosts so a target can never redirect it into them.
+    networks: [data, egress]
+
+networks:
+  data:
+    internal: true
+  egress: {}
+
+volumes:
+  mongo-data: {}
+  redis-data: {}
