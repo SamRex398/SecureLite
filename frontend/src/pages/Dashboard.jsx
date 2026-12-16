@@ -1,96 +1,109 @@
-import { useState, useEffect } from 'react';
-import { useScanHistory, useScan, useCreateScan } from '../features/scans/hooks';
+import { useEffect } from 'react';
+import { createScan, useScan, useScanHistory } from '../features/scans/hooks';
 import ScanForm from '../features/scans/components/ScanForm';
 import ScanHistoryList from '../features/scans/components/ScanHistoryList';
 import ScanDetail from '../features/scans/components/ScanDetail';
+import CountUp from '../components/fx/CountUp';
+import Icon from '../components/ui/Icon';
 import { useToast } from '../components/ui/Toast';
+import { navigate, redirect } from '../lib/router';
+import { TERMINAL, scanId } from '../lib/format';
+import { readiness } from '../lib/engagement';
+import { useNow } from '../features/scans/components/AuthorizationStrip';
 
-function EmptyState({ loading }) {
-  if (loading) return (
-    <div className="panel p-10 text-center space-y-3">
-      <div className="inline-block w-6 h-6 border-2 border-[#00ff88]/30 border-t-[#00ff88] rounded-full animate-spin" />
-      <div className="font-mono text-xs text-slate-600">// loading scan data…</div>
-    </div>
-  );
-
+/** Mission overview: four live numbers from the data already on screen. */
+function Overview({ scans, engagements }) {
+  const now = useNow();
+  const stats = [
+    { label: 'Recent scans', value: scans.length, icon: 'radar', tone: 'text-accent', href: '#/scans/new' },
+    { label: 'Running now', value: scans.filter((s) => !TERMINAL.has(s.status)).length, icon: 'pulse', tone: 'text-accent2', live: true },
+    { label: 'Critical risk', value: scans.filter((s) => s.report?.riskBand === 'Critical').length, icon: 'alert', tone: 'text-critical' },
+    { label: 'Ready to test', value: engagements.filter((e) => readiness(e, now).ready).length, icon: 'shield', tone: 'text-ok', href: '#/engagements' },
+  ];
   return (
-    <div className="panel p-10 text-center">
-      <div className="font-mono text-2xl text-[#00ff88]/15 mb-6 select-none">{'{ }'}</div>
-      <div className="font-display text-lg font-semibold text-slate-400 mb-2">No scan selected</div>
-      <p className="font-mono text-xs text-slate-600 max-w-xs mx-auto leading-relaxed">
-        Enter a URL, hostname, or public IP address in the scan form to begin analysis.
-      </p>
-      <div className="mt-6 grid grid-cols-3 gap-3 max-w-sm mx-auto text-left">
-        {[
-          { example: 'https://example.com', type: 'URL' },
-          { example: 'example.com', type: 'Hostname' },
-          { example: '8.8.8.8', type: 'IPv4' },
-        ].map(({ example, type }) => (
-          <div key={type} className="px-3 py-2 rounded border border-[#1a2332] bg-[#080b0f]">
-            <div className="font-mono text-[9px] text-slate-600 uppercase tracking-widest mb-1">{type}</div>
-            <div className="font-mono text-[10px] text-slate-500 break-all">{example}</div>
-          </div>
-        ))}
-      </div>
-    </div>
+    <ul className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5 stagger">
+      {stats.map((stat) => {
+        const running = stat.live && stat.value > 0 ? scans.find((s) => !TERMINAL.has(s.status)) : null;
+        const href = running ? `#/scans/${scanId(running)}` : stat.href;
+        const Tag = href ? 'a' : 'div';
+        return (
+          <li key={stat.label}>
+            <Tag href={href} className="panel tilt flex items-center gap-3.5 px-4 py-3.5 h-full">
+              <span className={`grid place-items-center w-11 h-11 shrink-0 rounded-xl bg-current/10 border border-current ${stat.tone}`}>
+                <Icon name={stat.icon} className={`w-6 h-6 ${running ? 'animate-pulse' : ''}`} />
+              </span>
+              <span className="min-w-0">
+                <CountUp value={stat.value} className="block font-display text-2xl font-extrabold leading-tight" />
+                <span className="block text-xs text-muted">{stat.label}</span>
+              </span>
+            </Tag>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
-export default function Dashboard() {
-  const [selectedId, setSelectedId] = useState(null);
+export default function Dashboard({ param, engagements, checks, stopped }) {
   const { toast } = useToast();
+  const history = useScanHistory();
+  const isNew = param === 'new';
+  const selectedId = isNew ? null : param;
+  const latestId = scanId(history.data[0]);
+  const scan = useScan(selectedId);
+  const { refetch } = history;
 
-  const { data: history, loading: histLoading, error: histError, refetch: refetchHistory } = useScanHistory(10);
-  const { data: scan, loading: scanLoading } = useScan(selectedId);
-  const { createScan, loading: creating, error: createError, clearError } = useCreateScan();
-
-  // Auto-select latest on first load
+  // With nothing chosen, open the latest scan and pin it in the URL, so a newer one can't swap it out.
   useEffect(() => {
-    if (!selectedId && history.length > 0) setSelectedId(history[0]._id);
-  }, [history, selectedId]);
+    if (!param && latestId) redirect(`/scans/${latestId}`);
+  }, [param, latestId]);
 
-  // Refresh history when active scan finishes
   useEffect(() => {
-    if (scan?.status === 'done' || scan?.status === 'failed') refetchHistory();
-  }, [scan?.status, refetchHistory]);
+    if (TERMINAL.has(scan.data?.status)) refetch();
+  }, [scan.data?.status, refetch]);
 
-  const handleSubmit = async (target) => {
-    clearError();
-    const result = await createScan(target);
-    if (result) {
-      toast('success', `Scan queued for ${result.normalizedTarget || result.target}`);
-      await refetchHistory();
-      setSelectedId(result._id);
-    } else {
-      toast('error', 'Failed to queue scan — check the error message.');
-    }
+  const start = async (input) => {
+    const result = await createScan(input);
+    toast('success', `Scan started for ${result.host || result.target}.`);
+    await refetch();
+    navigate(`/scans/${result.id}`);
   };
 
+  const showForm = isNew || (!param && !history.loading && !latestId);
+
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6">
-      <div className="grid grid-cols-1 lg:grid-cols-[320px_1fr] gap-4 items-start">
+    <>
+    {!history.loading && history.data.length > 0 && <Overview scans={history.data} engagements={engagements.data} />}
+    <div className="grid gap-5 wide:grid-cols-[19rem_minmax(0,1fr)] items-start">
+      {!isNew && <a href="#/scans/new" className="btn btn-primary w-full wide:hidden"><Icon name="plus" />New scan</a>}
+      <div className="space-y-3 wide:sticky wide:top-[5.5rem] order-last wide:order-1">
+        <a href="#/scans/new" className="btn btn-primary w-full !hidden wide:!inline-flex"><Icon name="plus" />New scan</a>
+        <ScanHistoryList items={history.data} loading={history.loading} error={history.error} selectedId={selectedId} onRetry={refetch} />
+      </div>
 
-        {/* Left column */}
-        <div className="flex flex-col gap-4">
-          <ScanForm onSubmit={handleSubmit} loading={creating} error={createError} clearError={clearError}/>
-          <ScanHistoryList
-            items={history}
-            loading={histLoading}
-            error={histError}
-            selectedId={selectedId}
-            onSelect={setSelectedId}
-            onRetry={refetchHistory}
+      <div className="min-w-0 wide:order-2">
+        {showForm && (
+          <ScanForm engagements={engagements.data} loadingEngagements={engagements.loading} stopped={stopped} onSubmit={start} />
+        )}
+        {!showForm && scan.data && (
+          <ScanDetail
+            key={selectedId}
+            scan={scan.data}
+            engagement={engagements.data.find((e) => e.id === scan.data.engagementId)}
+            checks={checks}
+            onChanged={async () => { await scan.refresh(); refetch(); }}
           />
-        </div>
-
-        {/* Right column */}
-        <div className="min-w-0">
-          {scan
-            ? <ScanDetail scan={scan} loading={scanLoading} scanTarget={scan.host || scan.target} />
-            : <EmptyState loading={histLoading || scanLoading} />
-          }
-        </div>
+        )}
+        {!showForm && !scan.data && scan.error && (
+          <div className="panel p-6">
+            <h1 className="text-xl font-bold mb-1">Couldn’t open this scan</h1>
+            <p className="text-muted mb-4">{scan.error}</p>
+            <button type="button" className="btn btn-secondary" onClick={scan.refresh}><Icon name="retry" />Try again</button>
+          </div>
+        )}
+        {!showForm && !scan.data && !scan.error && <div className="space-y-3" aria-label="Loading scan"><div className="skeleton h-36" /><div className="skeleton h-64" /></div>}
       </div>
     </div>
+    </>
   );
 }

@@ -1,16 +1,32 @@
-# React + Vite
+# SecureLite frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+React + Vite + Tailwind. It talks to the API in `../backend`.
 
-Currently, two official plugins are available:
+## Run
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+```
+npm install
+npm run dev
+```
 
-## React Compiler
+Create `.env.local` first:
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+```
+VITE_API_BASE_URL=http://localhost:5000
+VITE_API_KEY=the secret part of API_KEYS from backend/.env
+```
 
-## Expanding the ESLint configuration
+## Screens
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+* **Scans** (`#/scans`): start a scan, follow it live, triage findings, retest, export and share reports.
+* **Engagements** (`#/engagements`): scope, testing window, authorization letter.
+* **Activity** (`#/activity`): the audit log and its integrity check.
+
+## Design system
+
+Colour tokens for light and dark live in `src/index.css`; Tailwind maps them in `tailwind.config.js`.
+Use the semantic names (`bg-surface`, `text-muted`, `text-critical`) rather than raw hex values.
+Shared control styles: `.btn` (`-primary`, `-secondary`, `-quiet`, `-danger`, `-sm`), `.field`, `.panel`, `.link`.
+Dialogs use `components/ui/Dialog.jsx`; feedback uses `useToast`.
+
+Fonts are Source Sans 3 and Montserrat (SIL Open Font License, see `public/fonts/`), served locally. The header has a light/dark switch and an effects switch; effects start off when the system asks for reduced motion.

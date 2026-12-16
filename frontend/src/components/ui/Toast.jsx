@@ -1,39 +1,40 @@
-import { createContext, useContext, useState, useCallback, useRef } from 'react';
+import { createContext, useCallback, useContext, useRef, useState } from 'react';
+import Icon from './Icon';
 
 const ToastContext = createContext({ toast: () => {} });
+// eslint-disable-next-line react-refresh/only-export-components
 export const useToast = () => useContext(ToastContext);
 
-const STYLES = {
-  success: 'border-[#00ff88]/40 bg-[#00ff88]/10 text-[#00ff88]',
-  error:   'border-[#ff3b5c]/40 bg-[#ff3b5c]/10 text-[#ff3b5c]',
-  info:    'border-[#38bdf8]/40 bg-[#38bdf8]/10 text-[#38bdf8]',
+const TONE = {
+  success: { icon: 'check', color: 'text-ok' },
+  error: { icon: 'alert', color: 'text-critical' },
 };
-
-const ICONS = { success: '✓', error: '✗', info: 'ℹ' };
 
 export function ToastProvider({ children }) {
   const [toasts, setToasts] = useState([]);
   const counter = useRef(0);
 
+  const dismiss = useCallback((id) => setToasts((list) => list.filter((t) => t.id !== id)), []);
+
   const toast = useCallback((type, message) => {
-    const id = `t${++counter.current}`;
-    setToasts(ts => [...ts, { id, type, message }]);
-    setTimeout(() => setToasts(ts => ts.filter(t => t.id !== id)), 4000);
-  }, []);
+    counter.current += 1;
+    const id = counter.current;
+    setToasts((list) => [...list, { id, type, message }]);
+    // Errors stay until dismissed: they usually need to be read twice.
+    if (type !== 'error') setTimeout(() => dismiss(id), 5000);
+  }, [dismiss]);
 
   return (
     <ToastContext.Provider value={{ toast }}>
       {children}
-      <div className="fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none">
-        {toasts.map(t => (
-          <div
-            key={t.id}
-            className={`flex items-start gap-3 px-4 py-3 rounded-md border font-mono text-xs
-                        shadow-xl max-w-xs ${STYLES[t.type]}`}
-            style={{ animation: 'slideUp 0.3s ease' }}
-          >
-            <span className="shrink-0 font-bold">{ICONS[t.type]}</span>
-            <span className="leading-relaxed opacity-90">{t.message}</span>
+      <div className="fixed bottom-4 right-4 left-4 sm:left-auto z-50 flex flex-col gap-2 sm:w-96" role="status" aria-live="polite">
+        {toasts.map((t) => (
+          <div key={t.id} className="panel toast !bg-surface flex items-start gap-3 pl-4 pr-2 py-2">
+            <Icon name={TONE[t.type].icon} className={`w-5 h-5 mt-1.5 ${TONE[t.type].color}`} />
+            <p className="flex-1 py-1 break-words min-w-0">{t.message}</p>
+            <button type="button" onClick={() => dismiss(t.id)} className="btn btn-quiet btn-sm" aria-label="Dismiss message">
+              <Icon name="cross" />
+            </button>
           </div>
         ))}
       </div>
