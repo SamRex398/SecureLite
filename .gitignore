@@ -1,3 +1,5 @@
 .env
-node_modules
-BUILD_GUIDE.md
+.env.local
+node_modules/
+ui-backup-*.tar.gz
+_git-backup-*/

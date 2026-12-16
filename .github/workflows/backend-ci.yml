@@ -1,0 +1,42 @@
+name: backend-ci
+
+on:
+  push:
+    paths: ["backend/**", ".github/workflows/backend-ci.yml"]
+  pull_request:
+    paths: ["backend/**", ".github/workflows/backend-ci.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      mongo:
+        image: mongo:7.0
+        ports: ["27017:27017"]
+      redis:
+        image: redis:7.2-alpine
+        ports: ["6379:6379"]
+    env:
+      NODE_ENV: test
+      MONGO_URL: mongodb://127.0.0.1:27017/securelite_ci
+      MONGO_TEST_URL: mongodb://127.0.0.1:27017
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci --ignore-scripts
+      # Block on High/Critical advisories in production dependencies.
+      - run: npm audit --omit=dev --audit-level=high
+      - name: Unit and lab regression tests
+        run: npm test
+      - name: Integration tests (MongoDB)
+        run: npm run test:integration
