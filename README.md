@@ -1,268 +1,92 @@
-# SecureLite Scanner
+# SecureLite backend
 
-**SecureLite Scanner** is a lightweight web vulnerability scanning platform built for fast security triage.  
-It allows users to submit a target URL, run asynchronous security checks in the background, and review findings through a modern dashboard with severity breakdowns, risk scoring, scan history, and remediation guidance.
+Internal security-testing platform for consented client engagements. Two processes from one codebase:
 
----
+| Process | Command | Role |
+|---|---|---|
+| API | `npm run start:api` | Engagements, scans, findings, reports, controls, audit |
+| Worker | `npm run start:worker` | Executes scans from the Redis queue; scale independently |
 
-## Why SecureLite Scanner?
+Requires Node 20.10+, MongoDB and Redis. `docker compose up` starts all four locally (`.env` required).
 
-Security teams and builders often need a quick first-pass view of a public-facing target before deeper manual assessment. SecureLite Scanner is designed for that exact moment.
+## Setup
 
-It helps answer:
-
-- Is HTTPS properly enforced?
-- Are important security headers missing?
-- Are sensitive endpoints exposed?
-- Is user input reflected unsafely?
-- Are there signs of injection vulnerabilities?
-- Are core web ports reachable?
-
-SecureLite Scanner transforms these checks into a structured, queue-driven workflow with clear and actionable output.
-
----
-
-## Core Value Proposition
-
-SecureLite Scanner combines three essential qualities:
-
-- **Speed** → Queue scans instantly and process asynchronously  
-- **Clarity** → Convert raw checks into findings, severity counts, and risk bands  
-- **Usability** → Clean UI for submission, monitoring, and reporting  
-
----
-
-## Key Features
-
-### Security Checks
-
-SecureLite Scanner runs multiple automated checks:
-
-#### Injection Check
-- Tests query parameters with basic payloads  
-- Detects SQL-like error patterns in responses  
-
-#### Security Header Check
-Detects missing headers such as:
-- `Content-Security-Policy`
-- `X-Frame-Options`
-- `X-Content-Type-Options`
-- `Strict-Transport-Security`
-- `Referrer-Policy`
-
-#### HTTPS Check
-- Verifies HTTPS availability  
-- Detects downgrade behavior  
-- Checks HTTP → HTTPS redirection  
-
-#### Sensitive Path Discovery
-Probes common endpoints:
-- `/admin`
-- `/login`
-- `/.env`
-- `/config`
-- `/debug`
-
-#### Reflection Check
-- Detects if user-controlled input is echoed back  
-
-#### Port Reachability Check
-- Tests accessibility of ports `80` and `443`
-
----
-
-## Scan Workflow
-
-1. User submits a URL via dashboard  
-2. Backend validates and normalizes the URL  
-3. Scan is created with `queued` status  
-4. Job is pushed to Redis via BullMQ  
-5. Worker picks job → status becomes `running`  
-6. Scanner modules execute in parallel  
-7. Findings are aggregated  
-8. Risk score and summary generated  
-9. Scan marked `done` or `failed`  
-10. Frontend polls and displays results  
-
----
-
-## Reporting & Risk Scoring
-
-Each scan generates:
-
-- **Score**: out of `100`
-- **Risk Bands**:
-  - `Low`
-  - `Medium`
-  - `High`
-  - `Critical`
-- **Severity Counts**:
-  - `critical`
-  - `high`
-  - `medium`
-  - `low`
-  - `info`
-- Human-readable summary  
-- Evidence per finding  
-- Remediation guidance  
-
----
-
-## Product Architecture
-
-### Frontend
-- React  
-- Vite  
-- Tailwind CSS  
-
-**Features:**
-- Target submission form  
-- API health indicator  
-- Live scan status polling  
-- Scan history  
-- Finding cards (evidence + remediation)  
-- Module outcome matrix  
-
----
-
-### Backend
-- Node.js  
-- Express  
-- MongoDB (Mongoose)  
-- Redis  
-- BullMQ  
-
-**Responsibilities:**
-- URL validation & normalization  
-- Scan creation  
-- Queue management  
-- Worker execution  
-- Result persistence  
-- Scan history & detail retrieval  
-
----
-
-## API Endpoints
-
-### `POST /scan`
-Queue a new scan.
-
-**Request:**
-```json
-{
-  "url": "https://example.com"
-}
-```
-
----
-
-### `GET /scan/history`
-Fetch recent scans.
-
----
-
-### `GET /scan/:id`
-Fetch full scan result.
-
----
-
-### `GET /health`
-API health check.
-
----
-
-## Safety Controls
-
-To prevent unsafe scanning:
-
-- Only `http` and `https` URLs allowed  
-- `localhost` is rejected  
-- `127.0.0.1` is rejected  
-- Private IPv4 ranges are blocked  
-
----
-
-## Tech Stack
-
-**Frontend**
-- React
-- Vite
-- Tailwind CSS
-
-**Backend**
-- Node.js
-- Express
-
-**Queue System**
-- BullMQ
-
-**Cache / Broker**
-- Redis
-
-**Database**
-- MongoDB (Mongoose)
-
----
-
-## Local Setup
-
-### Prerequisites
-
-- Node.js  
-- MongoDB  
-- Redis  
-
----
-
-### Backend Setup
-
-```bash
+```powershell
 cd backend
-npm install
-npm run dev
+copy .env.example .env   # fill in MONGO_URL, API_KEYS, SHARE_LINK_SECRET
+npm ci
+npm run start:api
+npm run start:worker
 ```
 
-**Environment Variables:**
+## Safety model
 
-```env
-PORT=6050
-Db_Url=mongodb://localhost:27017/SecureLite Scanner
-REDIS_HOST=127.0.0.1
-REDIS_PORT=6379
-REDIS_PASSWORD=
-CORS_ORIGINS=http://localhost:5173
+* **Engagement first.** Every scan belongs to an engagement: client, in-scope and out-of-scope assets
+  (domains, `*.wildcards`, URL prefixes, IPv4/IPv6 CIDRs), testing window (UTC), maximum intensity,
+  rate limits, and a signed authorization letter (PDF, checked by content, stored privately in GridFS).
+  No letter, closed engagement, or outside the window → the scan is refused, both at the API and again
+  when the worker starts it.
+* **Scope guard on every connection.** `services/scope/scopeGuard.js` decides per URL and per resolved
+  address. DNS is resolved once and the connection is pinned to that address; each redirect hop is
+  re-validated. Private ranges are allowed only when the engagement lists them.
+* **Permanent blocks** whatever the engagement says: cloud metadata (169.254.0.0/16, `fd00:ec2::254`,
+  `metadata.google.internal`, Alibaba `100.100.100.200`), loopback, link-local, multicast, and
+  SecureLite's own MongoDB/Redis/API hosts (resolved at worker start; add more via `INFRA_BLOCKED_HOSTS`).
+  A name that resolves to any blocked address is refused entirely (rebinding defence).
+* **Intensity levels:** `passive` < `safe-active` < `intrusive` (needs `confirmIntrusive: true`) <
+  `destructive` (off unless `ALLOW_DESTRUCTIVE=true`). Checks declare their level; anything above the
+  scan's level is skipped and reported as skipped.
+* **Politeness:** per-host concurrency and rate caps, exponential back-off honouring `Retry-After`,
+  per-scan request budget, and auto-abort when a target keeps returning 429/502/503/504 or timing out.
+* **Controls:** global kill switch (`POST /control/kill-switch` or `KILL_SWITCH=true`), per-scan
+  pause/resume/cancel. Workers check before every request.
+* **Audit:** append-only, SHA-256 hash-chained `AuditEvent` log of every engagement, scan, check, triage
+  and export action; `GET /audit/verify` walks the chain. Optional HAR capture per scan (masked).
+* **API protection:** `X-API-Key` (keys from `API_KEYS`, constant-time compare) plus
+  `API_IP_ALLOWLIST`, which is mandatory whenever `HOST` is not loopback (default `127.0.0.1`).
+  Only `/health` and signed `/shared/:token` report links are public. The frontend currently embeds
+  one shared key (`VITE_API_KEY`), so serve it only on the allowlisted network.
+
+## Checks (plugin framework)
+
+Each check in `services/checks/{web,network}` declares id, CWE, OWASP category, phase, intensity and
+target kinds, implements `run(ctx)` and optionally `verify(ctx, finding)` (replay to confirm). Register
+it in `services/checks/registry.js`. `GET /checks` lists them.
+
+Findings carry severity, confidence (confirmed / firm / tentative), CWE, OWASP, evidence (masked) and a
+stable fingerprint. They are grouped by root cause, tracked across scans (new / persisting / fixed /
+regressed) and triaged (false positive / accepted risk / won't fix, with reason, owner and expiry).
+
+Scoring model `posture-v2`: the band comes from the most severe open finding (tentative counts one
+level lower), so header hygiene alone can never produce High or Critical.
+
+## API summary
+
+| Method | Path | |
+|---|---|---|
+| POST/GET/PATCH | `/engagements[/:id]` | create, list, update |
+| POST | `/engagements/:id/close` | close |
+| POST/GET | `/engagements/:id/authorization` | upload (body `application/pdf`) / download letter |
+| GET | `/engagements/:id/findings` | cross-scan findings (`state`, `triage`, `severity` filters) |
+| POST | `/scan` | `{engagementId, target, intensity?, confirmIntrusive?, captureHar?, priority?}` |
+| GET | `/scan/history`, `/scan/:id`, `/scan/:id/events` (SSE) | |
+| POST | `/scan/:id/pause`, `/resume`, `/cancel`, `/retest` | |
+| GET | `/scan/:id/report.{json,html,csv,pdf}`, `/scan/:id/har` | exports (audited) |
+| POST | `/scan/:id/report.pdf` | `{password}` → encrypted PDF |
+| POST | `/scan/:id/share` | `{format, ttlMinutes}` → expiring signed link |
+| PATCH | `/findings/:id/triage` | `{state, reason, owner, expiresAt}` |
+| GET/POST | `/control/kill-switch` | |
+| GET | `/audit`, `/audit/verify` | |
+
+## Tests
+
+```powershell
+npm test                                                     # unit + lab regression (no services needed)
+$env:MONGO_TEST_URL="mongodb://127.0.0.1:27017"; npm run test:integration
 ```
 
----
+The lab regression test scans a deliberately vulnerable local app and asserts the exact findings, then
+scans a hardened app and asserts no false positives. `docker-compose.labs.yml` starts Juice Shop, DVWA
+and VAmPI for wider benchmark runs. CI: `.github/workflows/backend-ci.yml`.
 
-### Frontend Setup
-
-```bash
-cd frontend
-npm install
-npm run dev
-```
-
-**Optional:**
-
-```env
-VITE_API_BASE_URL=http://localhost:6050
-```
-
----
-
-## What Makes This Hackathon-Ready
-
-- Clear problem statement  
-- Full-stack architecture  
-- Async processing with queues  
-- Real-world security use case  
-- Strong demo flow (input → scan → results)  
-- Easily extensible scanner modules  
-
----
-
-## Final Note
-
-SecureLite Scanner is built for **speed, clarity, and extensibility**.  
-It’s not trying to replace enterprise scanners… it’s the sharp, fast scout that tells you *where to look next*.
+Roadmap progress: [`ROADMAP_STATUS.md`](ROADMAP_STATUS.md).
